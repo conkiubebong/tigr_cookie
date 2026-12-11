@@ -1,0 +1,275 @@
+"""Cookie records, Set-Cookie and Cookie header parsing, and serialization (RFC 6265, 6265bis)."""
+
+from ._date import END_OF_TIME, format_http_date, parse_cookie_date
+
+MAX_COOKIE_BYTES: int = 4096
+MAX_ATTRIBUTE_BYTES: int = 1024
+
+SAME_SITE_DEFAULT: str = ""
+SAME_SITE_LAX: str = "Lax"
+SAME_SITE_STRICT: str = "Strict"
+SAME_SITE_NONE: str = "None"
+
+
+class Cookie:
+    """One cookie.
+
+    expires is seconds since the Unix epoch and is only meaningful when has_expires is True.
+    max_age follows Go: 0 means unset, a negative value means delete now. A parsed
+    Max-Age of zero or less is stored as -1. host_only, persistent, creation, last_access
+    and seq are filled in by the jar.
+    """
+    name: str
+    value: str
+    quoted: bool
+    domain: str
+    path: str
+    has_expires: bool
+    expires: int
+    max_age: int
+    secure: bool
+    http_only: bool
+    same_site: str
+    host_only: bool
+    persistent: bool
+    creation: int
+    last_access: int
+    seq: int
+
+    def __init__(self, name: str = "", value: str = "") -> None:
+        """Create a cookie with no attributes."""
+        self.name = name
+        self.value = value
+        self.quoted = False
+        self.domain = ""
+        self.path = ""
+        self.has_expires = False
+        self.expires = 0
+        self.max_age = 0
+        self.secure = False
+        self.http_only = False
+        self.same_site = ""
+        self.host_only = False
+        self.persistent = False
+        self.creation = 0
+        self.last_access = 0
+        self.seq = 0
+
+    def pair(self) -> str:
+        """The name=value form used in a Cookie request header."""
+        return self.name + "=" + _sanitize_value(self.value, self.quoted)
+
+    def to_set_cookie(self) -> str:
+        """Serialize as a Set-Cookie header value (Go attribute order). "" for an invalid name."""
+        if not is_valid_name(self.name):
+            return ""
+        out: str = self.name + "=" + _sanitize_value(self.value, self.quoted)
+        if self.path != "":
+            out += "; Path=" + _sanitize_path(self.path)
+        if self.domain != "":
+            out += "; Domain=" + self.domain
+        if self.has_expires:
+            out += "; Expires=" + format_http_date(self.expires)
+        if self.max_age > 0:
+            out += "; Max-Age=" + str(self.max_age)
+        elif self.max_age < 0:
+            out += "; Max-Age=0"
+        if self.http_only:
+            out += "; HttpOnly"
+        if self.secure:
+            out += "; Secure"
+        if self.same_site == SAME_SITE_LAX:
+            out += "; SameSite=Lax"
+        elif self.same_site == SAME_SITE_STRICT:
+            out += "; SameSite=Strict"
+        elif self.same_site == SAME_SITE_NONE:
+            out += "; SameSite=None"
+        return out
+
+
+def is_valid_name(name: str) -> bool:
+    """A cookie name is an RFC 2616 token: printable ASCII without separators."""
+    if name == "":
+        return False
+    for ch in name:
+        c: int = ord(ch)
+        if c <= 32 or c >= 127 or ch in "()<>@,;:\\\"/[]?={}":
+            return False
+    return True
+
+
+def _valid_value_byte(c: int) -> bool:
+    return c >= 32 and c < 127 and c != 34 and c != 59 and c != 92
+
+
+def _sanitize_value(value: str, quoted: bool) -> str:
+    out: str = ""
+    for ch in value:
+        if _valid_value_byte(ord(ch)):
+            out += ch
+    if quoted or out.find(" ") >= 0 or out.find(",") >= 0:
+        return "\"" + out + "\""
+    return out
+
+
+def _sanitize_path(path: str) -> str:
+    out: str = ""
+    for ch in path:
+        c: int = ord(ch)
+        if c >= 32 and c < 127 and c != 59:
+            out += ch
+    return out
+
+
+def _is_ctl(c: int) -> bool:
+    return (c < 32 and c != 9) or c == 127
+
+
+def _has_ctl(text: str) -> bool:
+    for ch in text:
+        if _is_ctl(ord(ch)):
+            return True
+    return False
+
+
+def _trim(text: str) -> str:
+    a: int = 0
+    b: int = len(text)
+    while a < b and (text[a] == " " or text[a] == "\t"):
+        a += 1
+    while b > a and (text[b - 1] == " " or text[b - 1] == "\t"):
+        b -= 1
+    return text[a:b]
+
+
+def _utf8_size(text: str) -> int:
+    n: int = 0
+    for ch in text:
+        c: int = ord(ch)
+        if c < 128:
+            n += 1
+        elif c < 2048:
+            n += 2
+        elif c < 65536:
+            n += 3
+        else:
+            n += 4
+    return n
+
+
+def _unquote(value: str) -> tuple[str, bool]:
+    if len(value) >= 2 and value[0] == "\"" and value[len(value) - 1] == "\"":
+        return (value[1:len(value) - 1], True)
+    return (value, False)
+
+
+def parse_set_cookie(header: str) -> Cookie:
+    """Parse a Set-Cookie header value as a user agent (RFC 6265bis section 5.6).
+
+    Return a cookie with an empty name and value (check ok_cookie) when the header is to be ignored:
+    no "=" in the first pair, an empty name and value, control characters, or more than 4096 bytes.
+    Attributes that fail to parse are ignored. A Max-Age of zero or less is stored as -1.
+    """
+    c: Cookie = Cookie()
+    if _utf8_size(header) > MAX_COOKIE_BYTES or _has_ctl(header):
+        return c
+    parts: list[str] = header.split(";")
+    first: str = parts[0]
+    eq: int = first.find("=")
+    if eq < 0:
+        return c
+    name: str = _trim(first[:eq])
+    raw_value: str = _trim(first[eq + 1:])
+    if name == "" and raw_value == "":
+        return c
+    if _utf8_size(name) + _utf8_size(raw_value) > MAX_COOKIE_BYTES:
+        return c
+    unq: tuple[str, bool] = _unquote(raw_value)
+    c.name = name
+    c.value = unq[0]
+    c.quoted = unq[1]
+    for i in range(1, len(parts)):
+        attr: str = _trim(parts[i])
+        if attr == "":
+            continue
+        eq2: int = attr.find("=")
+        key: str = attr
+        val: str = ""
+        if eq2 >= 0:
+            key = _trim(attr[:eq2])
+            val = _trim(attr[eq2 + 1:])
+        if _utf8_size(val) > MAX_ATTRIBUTE_BYTES:
+            continue
+        lower: str = key.lower()
+        if lower == "expires":
+            got: tuple[bool, int] = parse_cookie_date(val)
+            if got[0]:
+                c.has_expires = True
+                c.expires = got[1]
+        elif lower == "max-age":
+            digits: str = val
+            if digits.startswith("-"):
+                digits = digits[1:]
+            good: bool = digits != ""
+            for d in digits:
+                if ord(d) < 48 or ord(d) > 57:
+                    good = False
+            if good:
+                if len(digits) > 12:
+                    c.max_age = -1 if val.startswith("-") else 999999999999
+                else:
+                    n: int = int(val)
+                    c.max_age = n if n > 0 else -1
+        elif lower == "domain":
+            if val != "":
+                d2: str = val
+                if d2.startswith("."):
+                    d2 = d2[1:]
+                c.domain = d2.lower()
+        elif lower == "path":
+            if val.startswith("/"):
+                c.path = val
+        elif lower == "secure":
+            c.secure = True
+        elif lower == "httponly":
+            c.http_only = True
+        elif lower == "samesite":
+            low: str = val.lower()
+            if low == "lax":
+                c.same_site = SAME_SITE_LAX
+            elif low == "strict":
+                c.same_site = SAME_SITE_STRICT
+            elif low == "none":
+                c.same_site = SAME_SITE_NONE
+            else:
+                c.same_site = SAME_SITE_DEFAULT
+    return c
+
+
+def ok_cookie(c: Cookie) -> bool:
+    """True when parse_set_cookie produced a cookie (a name or a value is present)."""
+    return c.name != "" or c.value != ""
+
+
+def parse_cookie_header(header: str) -> list[Cookie]:
+    """Parse a Cookie request header into name/value cookies. Pairs without = are skipped."""
+    out: list[Cookie] = []
+    pieces: list[str] = header.split(";")
+    for piece in pieces:
+        s: str = _trim(piece)
+        eq: int = s.find("=")
+        if eq < 0:
+            continue
+        unq: tuple[str, bool] = _unquote(_trim(s[eq + 1:]))
+        c: Cookie = Cookie(_trim(s[:eq]), unq[0])
+        c.quoted = unq[1]
+        out.append(c)
+    return out
+
+
+def cookie_header(cookies: list[Cookie]) -> str:
+    """Join cookies as a Cookie request header value."""
+    parts: list[str] = []
+    for c in cookies:
+        parts.append(c.pair())
+    return "; ".join(parts)

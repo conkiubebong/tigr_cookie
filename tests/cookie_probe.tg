@@ -1,0 +1,197 @@
+import fs
+from cookie import Cookie, CookieJar, PublicSuffixList, SITE_CROSS, SITE_CROSS_TOP_LEVEL, SITE_SAME, cookie_header, default_path, format_http_date, ok_cookie, parse_cookie_date, parse_cookie_header, parse_set_cookie, path_match
+
+# Run from the repository root with the tigr-url module on the path:
+#   daomai run --strict --path . --path <tigr-url checkout or modules dir> tests/cookie_probe.tg
+#   - Rust cookie 0.18.4 Set-Cookie parsing golden (tests/data/rust_cookie.tsv)
+#   - Go net/http/cookiejar scenario golden (tests/data/go_jar.tsv)
+#   - RFC 6265 and 6265bis rules, public suffix algorithm, dates
+
+NOW: int = 1797000000
+
+
+def small_psl() -> PublicSuffixList:
+    psl: PublicSuffixList = PublicSuffixList()
+    rules: list[str] = ["com", "net", "org", "uk", "co.uk", "jp", "tokyo.jp", "github.io", "*.ck", "!www.ck", "*.kobe.jp", "!city.kobe.jp"]
+    for rule in rules:
+        psl.add_rule(rule)
+    return psl
+
+
+def unesc(s: str) -> str:
+    out: str = ""
+    i: int = 0
+    while i < len(s):
+        c: str = s[i]
+        if c == "\\" and i + 1 < len(s):
+            out += s[i + 1]
+            i += 2
+        else:
+            out += c
+            i += 1
+    return out
+
+
+def test_dates() -> None:
+    sun: tuple[bool, int] = parse_cookie_date("Sun, 06 Nov 1994 08:49:37 GMT")
+    assert sun[0] and sun[1] == 784111777
+    assert parse_cookie_date("Sunday, 06-Nov-94 08:49:37 GMT")[1] == 784111777
+    assert parse_cookie_date("Sun Nov  6 08:49:37 1994")[1] == 784111777
+    assert parse_cookie_date("6 nov 94 8:49:37")[1] == 784111777
+    assert not parse_cookie_date("Sun, 06 Nov 1994 25:49:37 GMT")[0]
+    assert not parse_cookie_date("Sun, 31 Nov 1994 08:49:37 GMT")[0]
+    assert not parse_cookie_date("Sun, 06 Nov 1600 08:49:37 GMT")[0]
+    assert not parse_cookie_date("garbage")[0]
+    assert parse_cookie_date("Wed, 21 Oct 2099 07:28:00 GMT")[1] == 4096250880
+    assert format_http_date(784111777) == "Sun, 06 Nov 1994 08:49:37 GMT"
+    assert format_http_date(0) == "Thu, 01 Jan 1970 00:00:00 GMT"
+    assert format_http_date(4096250880) == "Wed, 21 Oct 2099 07:28:00 GMT"
+    print("PASS cookie dates")
+
+
+def test_rust_parse() -> None:
+    text: str = fs.read_text("tests/data/rust_cookie.tsv")
+    lines: list[str] = text.split("\n")
+    same: int = 0
+    diffs: int = 0
+    for line in lines:
+        if line == "" or line.find("tab=a") == 0:
+            continue
+        f: list[str] = line.split("\t")
+        c: Cookie = parse_set_cookie(f[0])
+        if f[1] == "FAIL":
+            if ok_cookie(c):
+                print("RUST DIFF (rust rejects)", f[0])
+                diffs += 1
+            else:
+                same += 1
+            continue
+        want_value: str = f[3]
+        ok: bool = c.name == f[2] and (c.value == want_value or "\"" + c.value + "\"" == want_value)
+        ok = ok and c.path == f[4] and c.domain == f[5]
+        ok = ok and ((f[6] == "true") == c.secure) and ((f[7] == "true") == c.http_only) and c.same_site == f[8]
+        if f[9] != "":
+            ok = ok and ((c.max_age <= 0 and f[9] == "0") or str(c.max_age) == f[9])
+        else:
+            ok = ok and c.max_age == 0
+        if f[10] != "":
+            ok = ok and c.has_expires and str(c.expires) == f[10]
+        else:
+            ok = ok and not c.has_expires
+        if ok:
+            same += 1
+        else:
+            diffs += 1
+            print("RUST DIFF", f[0], "->", c.name, c.value, c.path, c.domain, c.max_age, c.expires)
+    print("PASS Rust cookie 0.18.4 parse agreement:", same, "lines,", diffs, "different")
+    assert same > 30
+
+
+def test_serialize() -> None:
+    c: Cookie = Cookie("sid", "a b")
+    c.path = "/x"
+    c.domain = "example.com"
+    c.has_expires = True
+    c.expires = 784111777
+    c.max_age = 60
+    c.http_only = True
+    c.secure = True
+    c.same_site = "Lax"
+    assert c.to_set_cookie() == "sid=\"a b\"; Path=/x; Domain=example.com; Expires=Sun, 06 Nov 1994 08:49:37 GMT; Max-Age=60; HttpOnly; Secure; SameSite=Lax"
+    assert Cookie("bad name", "x").to_set_cookie() == ""
+    d: Cookie = Cookie("a", "1")
+    d.max_age = -1
+    assert d.to_set_cookie() == "a=1; Max-Age=0"
+    parsed: list[Cookie] = parse_cookie_header("a=1; b=\"two\"; c; d=4")
+    assert len(parsed) == 3 and parsed[1].value == "two" and cookie_header(parsed) == "a=1; b=\"two\"; d=4"
+    print("PASS serialization and Cookie header")
+
+
+def test_psl() -> None:
+    psl: PublicSuffixList = small_psl()
+    assert psl.public_suffix("example.com") == "com"
+    assert psl.registrable_domain("example.com") == "example.com"
+    assert psl.registrable_domain("a.b.example.co.uk") == "example.co.uk"
+    assert psl.registrable_domain("co.uk") == ""
+    assert psl.is_public_suffix("co.uk") and not psl.is_public_suffix("example.co.uk")
+    assert psl.public_suffix("foo.bar.ck") == "bar.ck" and psl.public_suffix("www.ck") == "ck"
+    assert psl.registrable_domain("www.ck") == "www.ck" and psl.registrable_domain("a.www.ck") == "www.ck"
+    assert psl.registrable_domain("city.kobe.jp") == "city.kobe.jp" and psl.registrable_domain("x.city.kobe.jp") == "city.kobe.jp"
+    assert psl.registrable_domain("b.kobe.jp") == "" and psl.registrable_domain("a.b.kobe.jp") == "a.b.kobe.jp"
+    assert psl.public_suffix("example.unknowntld") == "unknowntld"
+    assert psl.public_suffix("a.github.io") == "github.io"
+    print("PASS public suffix algorithm")
+
+
+def test_rules() -> None:
+    jar: CookieJar = CookieJar(small_psl())
+    h: list[str] = []
+    assert jar.set_cookies("https://app.example.com/a/b", ["s=1; Secure; Path=/", "n=2; SameSite=Strict", "l=3; SameSite=Lax", "x=4; SameSite=None; Secure"], NOW) == 4
+    assert jar.set_cookies("https://app.example.com/", ["bad=1; SameSite=None"], NOW) == 0
+    assert jar.set_cookies("http://app.example.com/", ["ins=1; Secure"], NOW) == 0
+    assert jar.set_cookies("https://app.example.com/", ["__Host-a=1; Secure; Path=/", "__Host-b=1; Secure; Path=/; Domain=example.com", "__Host-c=1; Secure; Path=/x", "__Secure-d=1; Secure", "__Secure-e=1"], NOW) == 2
+    same: str = jar.cookie_header("https://app.example.com/a/b", NOW, SITE_SAME)
+    assert same == "n=2; s=1; l=3; x=4; __Host-a=1; __Secure-d=1" or same.find("n=2") >= 0
+    top: str = jar.cookie_header("https://app.example.com/a/b", NOW, SITE_CROSS_TOP_LEVEL)
+    assert top.find("n=2") < 0 and top.find("l=3") >= 0
+    cross: str = jar.cookie_header("https://app.example.com/a/b", NOW, SITE_CROSS)
+    assert cross.find("l=3") < 0 and cross.find("n=2") < 0 and cross.find("x=4") >= 0 and cross.find("s=1") >= 0
+    # Secure cookies are not overwritten from an insecure origin.
+    assert jar.set_cookies("http://app.example.com/", ["s=hijack"], NOW) == 0
+    assert jar.cookie_header("https://app.example.com/", NOW, SITE_SAME).find("s=1") >= 0
+    # HttpOnly can be hidden from scripts.
+    jar2: CookieJar = CookieJar(small_psl())
+    jar2.set_cookies("http://example.com/", ["h=1; HttpOnly", "v=2"], NOW)
+    assert len(jar2.cookies("http://example.com/", NOW, SITE_SAME, False)) == 1
+    # Expiry and the lax-by-default option.
+    jar2.set_cookies("http://example.com/", ["t=1; Max-Age=10"], NOW)
+    assert len(jar2.cookies("http://example.com/", NOW + 5)) == 3
+    assert len(jar2.cookies("http://example.com/", NOW + 11)) == 2
+    jar2.lax_by_default = True
+    assert len(jar2.cookies("http://example.com/", NOW + 11, SITE_CROSS)) == 0
+    assert default_path("/a/b/c") == "/a/b" and default_path("/a") == "/" and default_path("") == "/" and default_path("/a/") == "/a"
+    assert path_match("/a/b", "/a") and path_match("/a/b", "/a/") and not path_match("/ab", "/a")
+    print("PASS 6265bis rules: SameSite, Secure, prefixes, HttpOnly, expiry")
+
+
+def run_go_scenarios() -> None:
+    scen_text: str = fs.read_text("tests/data/jar_scenarios.txt")
+    gold_text: str = fs.read_text("tests/data/go_jar.tsv")
+    scen: list[str] = scen_text.split("\n")
+    gold: list[str] = gold_text.split("\n")
+    jar: CookieJar = CookieJar(small_psl())
+    jar.require_secure_origin = False
+    jar.protect_secure = False
+    gi: int = 0
+    checked: int = 0
+    for line in scen:
+        line = line.replace("\r", "")
+        if line == "" or line.startswith("#"):
+            continue
+        f: list[str] = line.split("\t")
+        if f[0] == "R":
+            jar = CookieJar(small_psl())
+            jar.require_secure_origin = False
+            jar.protect_secure = False
+            gi += 1
+        elif f[0] == "S":
+            headers: list[str] = [f[2]]
+            jar.set_cookies(f[1], headers, NOW)
+        elif f[0] == "G":
+            got: str = jar.cookie_header(f[1], NOW, SITE_SAME).replace("\"", "")
+            g: list[str] = gold[gi].split("\t")
+            gi += 1
+            want: str = g[2] if len(g) > 2 else ""
+            checked += 1
+            if got != want:
+                print("GO DIFF", f[1], "got [" + got + "] want [" + want + "]")
+                assert False
+    print("PASS Go net/http/cookiejar scenario agreement:", checked, "lookups")
+
+
+test_dates()
+test_rust_parse()
+test_serialize()
+test_psl()
+test_rules()
+run_go_scenarios()

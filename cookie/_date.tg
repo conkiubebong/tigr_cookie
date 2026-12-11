@@ -1,0 +1,147 @@
+"""Cookie dates: the lenient parser of RFC 6265 section 5.1.1 and IMF-fixdate output."""
+
+_MONTHS: str = "janfebmaraprmayjunjulaugsepoctnovdec"
+_DAY_NAMES: list[str] = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"]
+_MONTH_NAMES: list[str] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+# 9999-12-31T23:59:59Z, the instant at which session cookies "expire".
+END_OF_TIME: int = 253402300799
+
+
+def days_from_civil(year: int, month: int, day: int) -> int:
+    """Days since 1970-01-01 of a proleptic Gregorian date."""
+    y: int = year
+    if month <= 2:
+        y -= 1
+    era: int = y // 400
+    yoe: int = y - era * 400
+    m: int = month - 3
+    if month <= 2:
+        m = month + 9
+    doy: int = (153 * m + 2) // 5 + day - 1
+    doe: int = yoe * 365 + yoe // 4 - yoe // 100 + doy
+    return era * 146097 + doe - 719468
+
+
+def civil_from_days(days: int) -> list[int]:
+    """Return [year, month, day] for days since 1970-01-01."""
+    z: int = days + 719468
+    era: int = z // 146097
+    doe: int = z - era * 146097
+    yoe: int = (doe - doe // 1460 + doe // 36524 - doe // 146096) // 365
+    y: int = yoe + era * 400
+    doy: int = doe - (365 * yoe + yoe // 4 - yoe // 100)
+    mp: int = (5 * doy + 2) // 153
+    d: int = doy - (153 * mp + 2) // 5 + 1
+    m: int = mp + 3
+    if mp >= 10:
+        m = mp - 9
+    if m <= 2:
+        y += 1
+    return [y, m, d]
+
+
+def _is_delimiter(c: int) -> bool:
+    return c == 9 or (c >= 32 and c <= 47) or (c >= 59 and c <= 64) or (c >= 91 and c <= 96) or (c >= 123 and c <= 126)
+
+
+def _is_digit(c: int) -> bool:
+    return c >= 48 and c <= 57
+
+
+def _digits(token: str, start: int, max_len: int) -> int:
+    """Number of leading digits (at most max_len) of token from start."""
+    n: int = 0
+    while start + n < len(token) and n < max_len and _is_digit(ord(token[start + n])):
+        n += 1
+    return n
+
+
+def parse_cookie_date(text: str) -> tuple[bool, int]:
+    """Parse a cookie date (RFC 6265 section 5.1.1). Return (ok, seconds since the Unix epoch)."""
+    tokens: list[str] = []
+    cur: str = ""
+    for ch in text:
+        if _is_delimiter(ord(ch)):
+            if cur != "":
+                tokens.append(cur)
+                cur = ""
+        else:
+            cur += ch
+    if cur != "":
+        tokens.append(cur)
+    found_time: bool = False
+    found_day: bool = False
+    found_month: bool = False
+    found_year: bool = False
+    hour: int = 0
+    minute: int = 0
+    second: int = 0
+    day: int = 0
+    month: int = 0
+    year: int = 0
+    for token in tokens:
+        if not found_time:
+            a: int = _digits(token, 0, 2)
+            if a > 0 and a < len(token) and token[a] == ":":
+                b: int = _digits(token, a + 1, 2)
+                if b > 0 and a + 1 + b < len(token) and token[a + 1 + b] == ":":
+                    c: int = _digits(token, a + b + 2, 2)
+                    if c > 0:
+                        hour = int(token[:a])
+                        minute = int(token[a + 1:a + 1 + b])
+                        second = int(token[a + b + 2:a + b + 2 + c])
+                        found_time = True
+                        continue
+        if not found_day:
+            d: int = _digits(token, 0, 2)
+            if d > 0 and (d == len(token) or not _is_digit(ord(token[d]))):
+                day = int(token[:d])
+                found_day = True
+                continue
+        if not found_month and len(token) >= 3:
+            idx: int = _MONTHS.find(token[:3].lower())
+            if idx >= 0 and idx % 3 == 0:
+                month = idx // 3 + 1
+                found_month = True
+                continue
+        if not found_year:
+            y: int = _digits(token, 0, 4)
+            if y >= 2 and (y == len(token) or not _is_digit(ord(token[y]))):
+                year = int(token[:y])
+                found_year = True
+                continue
+    if not (found_time and found_day and found_month and found_year):
+        return (False, 0)
+    if year >= 70 and year <= 99:
+        year += 1900
+    elif year >= 0 and year <= 69:
+        year += 2000
+    if day < 1 or day > 31 or year < 1601 or hour > 23 or minute > 59 or second > 59:
+        return (False, 0)
+    mdays: list[int] = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+    leap: bool = (year % 4 == 0 and year % 100 != 0) or year % 400 == 0
+    limit: int = mdays[month - 1]
+    if month == 2 and not leap:
+        limit = 28
+    if day > limit:
+        return (False, 0)
+    return (True, days_from_civil(year, month, day) * 86400 + hour * 3600 + minute * 60 + second)
+
+
+def _two(n: int) -> str:
+    if n < 10:
+        return "0" + str(n)
+    return str(n)
+
+
+def format_http_date(epoch: int) -> str:
+    """IMF-fixdate (RFC 9110), for example Sun, 06 Nov 1994 08:49:37 GMT."""
+    days: int = epoch // 86400
+    rest: int = epoch - days * 86400
+    civil: list[int] = civil_from_days(days)
+    weekday: str = _DAY_NAMES[days % 7]
+    year: str = str(civil[0])
+    while len(year) < 4:
+        year = "0" + year
+    return weekday + ", " + _two(civil[2]) + " " + _MONTH_NAMES[civil[1] - 1] + " " + year + " " + _two(rest // 3600) + ":" + _two((rest % 3600) // 60) + ":" + _two(rest % 60) + " GMT"

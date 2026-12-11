@@ -1,0 +1,51 @@
+import fs
+import sys
+from cookie import PublicSuffixList, from_text
+from url import domain_to_ascii
+
+# Optional full conformance run (not part of the release test):
+#   download https://publicsuffix.org/list/public_suffix_list.dat and the publicsuffix/list
+#   tests/test_psl.txt into work/, then
+#   daomai run --strict --path . --path <tigr-url> tests/psl_full.tg
+
+
+def unquote(s: str) -> str:
+    if len(s) >= 2 and (s[0] == "'" or s[0] == "\"") and s[len(s) - 1] == s[0]:
+        return s[1:len(s) - 1]
+    return s
+
+
+def main() -> None:
+    text: str = fs.read_text("work/public_suffix_list.dat")
+    psl: PublicSuffixList = from_text(text, True)
+    print("rules loaded:", psl.count)
+    vectors: str = fs.read_text("work/test_psl.txt")
+    total: int = 0
+    good: int = 0
+    vlines: list[str] = vectors.split("\n")
+    for line in vlines:
+        line = line.strip()
+        if not line.startswith("checkPublicSuffix("):
+            continue
+        body: str = line[len("checkPublicSuffix("):]
+        body = body[:body.rfind(")")]
+        comma: int = body.find(",")
+        arg: str = unquote(body[:comma].strip())
+        want_raw: str = body[comma + 1:].strip()
+        want: str = ""
+        if want_raw != "null":
+            want = unquote(want_raw)
+        got: str = ""
+        if arg != "" and not arg.startswith("."):
+            got = psl.registrable_domain(domain_to_ascii(arg, False))
+        if want != "":
+            want = domain_to_ascii(want, False)
+        total += 1
+        if got == want:
+            good += 1
+        else:
+            print("PSL DIFF", arg, "got", got, "want", want)
+    print("psl test_psl.txt:", good, "/", total)
+
+
+main()

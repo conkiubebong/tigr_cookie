@@ -1,0 +1,313 @@
+"""A cookie jar following RFC 6265 and 6265bis, modelled on Go net/http/cookiejar."""
+
+from url import Url, domain_to_ascii, parse, parse_ipv4
+
+from ._cookie import Cookie, SAME_SITE_LAX, SAME_SITE_NONE, SAME_SITE_STRICT, cookie_header, ok_cookie, parse_set_cookie
+from ._date import END_OF_TIME
+from ._psl import PublicSuffixList
+
+# Request context for SameSite filtering.
+SITE_SAME: int = 0
+SITE_CROSS_TOP_LEVEL: int = 1
+SITE_CROSS: int = 2
+
+
+def has_dot_suffix(s: str, suffix: str) -> bool:
+    """True when s ends in "." followed by suffix."""
+    return len(s) > len(suffix) and s.endswith("." + suffix)
+
+
+def default_path(path: str) -> str:
+    """The directory of a request path (RFC 6265 section 5.1.4)."""
+    if path == "" or path[0] != "/":
+        return "/"
+    i: int = path.rfind("/")
+    if i == 0:
+        return "/"
+    return path[:i]
+
+
+def path_match(request_path: str, cookie_path: str) -> bool:
+    """RFC 6265 section 5.1.4 path-match."""
+    if request_path == cookie_path:
+        return True
+    if request_path.startswith(cookie_path):
+        if cookie_path.endswith("/"):
+            return True
+        if request_path[len(cookie_path)] == "/":
+            return True
+    return False
+
+
+def is_ip_host(host: str) -> bool:
+    """True for an IPv6 literal or a dotted-quad IPv4 address."""
+    if host.find(":") >= 0 or host.find("%") >= 0:
+        return True
+    octets: list[int] = parse_ipv4(host)
+    return len(octets) == 4
+
+
+def _is_localhost(host: str) -> bool:
+    h: str = host
+    if h.endswith("."):
+        h = h[:len(h) - 1]
+    dot: int = h.rfind(".")
+    if dot >= 0:
+        h = h[dot + 1:]
+    return h.lower() == "localhost"
+
+
+def canonical_host(request: Url) -> str:
+    """The host of a parsed URL without brackets or trailing dot, lower-case ASCII."""
+    h: str = request.host
+    if h.startswith("[") and h.endswith("]"):
+        h = h[1:len(h) - 1]
+    if h.endswith("."):
+        h = h[:len(h) - 1]
+    return h
+
+
+class CookieJar:
+    """Stores cookies and decides which to send.
+
+    Options (set the attributes after construction):
+      require_secure_origin  reject Secure cookies set over http (except localhost); default True.
+      protect_secure         ignore a cookie that would overwrite a Secure cookie when set over http; default True.
+      lax_by_default         treat a cookie without SameSite as Lax; default False.
+    """
+    psl: PublicSuffixList
+    cookies_list: list[Cookie]
+    next_seq: int
+    require_secure_origin: bool
+    protect_secure: bool
+    lax_by_default: bool
+
+    def __init__(self, psl: PublicSuffixList) -> None:
+        """Create an empty jar that uses psl to refuse cookies for public suffixes."""
+        self.psl = psl
+        self.cookies_list = []
+        self.next_seq = 0
+        self.require_secure_origin = True
+        self.protect_secure = True
+        self.lax_by_default = False
+
+    def __len__(self) -> int:
+        """Number of stored cookies (expired ones are removed lazily)."""
+        return len(self.cookies_list)
+
+    def _find(self, domain: str, path: str, name: str) -> int:
+        for i in range(len(self.cookies_list)):
+            c: Cookie = self.cookies_list[i]
+            if c.name == name and c.domain == domain and c.path == path:
+                return i
+        return -1
+
+    def _domain_and_type(self, host: str, domain: str) -> tuple[bool, str, bool]:
+        """Return (ok, cookie domain, host_only) for a Domain attribute (RFC 6265 section 5.3)."""
+        if domain == "":
+            return (True, host, True)
+        if is_ip_host(host):
+            if host != domain:
+                return (False, "", False)
+            return (True, host, True)
+        d: str = domain
+        if d.startswith("."):
+            d = d[1:]
+        if d == "" or d.startswith(".") or d.endswith("."):
+            return (False, "", False)
+        for ch in d:
+            if ord(ch) >= 128:
+                return (False, "", False)
+        d = d.lower()
+        suffix: str = self.psl.public_suffix(d)
+        if suffix != "" and not has_dot_suffix(d, suffix):
+            if host == d:
+                return (True, host, True)
+            return (False, "", False)
+        if host != d and not has_dot_suffix(host, d):
+            return (False, "", False)
+        return (True, d, False)
+
+    def add(self, request_url: str, cookie: Cookie, now: int) -> bool:
+        """Store a parsed cookie received from request_url. Return True if the jar changed."""
+        request: Url = parse(request_url, "")
+        if not request.ok or (request.scheme != "http" and request.scheme != "https"):
+            return False
+        return self._add(request, cookie, now)
+
+    def _add(self, request: Url, cookie: Cookie, now: int) -> bool:
+        host: str = canonical_host(request)
+        https: bool = request.scheme == "https"
+        secure_origin: bool = https or _is_localhost(host)
+        resolved: tuple[bool, str, bool] = self._domain_and_type(host, cookie.domain)
+        if not resolved[0]:
+            return False
+        path: str = cookie.path
+        if path == "" or path[0] != "/":
+            path = default_path(request.pathname())
+        if cookie.same_site == SAME_SITE_NONE and not cookie.secure:
+            return False
+        if cookie.secure and not secure_origin and self.require_secure_origin:
+            return False
+        if cookie.name.startswith("__Secure-") or cookie.name.startswith("__Host-"):
+            if not cookie.secure or not secure_origin:
+                return False
+        if cookie.name.startswith("__Host-"):
+            if not resolved[2] or path != "/":
+                return False
+        at: int = self._find(resolved[1], path, cookie.name)
+        expired: bool = False
+        expires: int = END_OF_TIME
+        persistent: bool = False
+        if cookie.max_age < 0:
+            expired = True
+        elif cookie.max_age > 0:
+            expires = now + cookie.max_age
+            persistent = True
+        elif cookie.has_expires:
+            if cookie.expires <= now:
+                expired = True
+            else:
+                expires = cookie.expires
+                persistent = True
+        if at >= 0 and self.protect_secure and not secure_origin and self.cookies_list[at].secure:
+            return False
+        if expired:
+            if at >= 0:
+                self.cookies_list.pop(at)
+                return True
+            return False
+        stored: Cookie = Cookie(cookie.name, cookie.value)
+        stored.quoted = cookie.quoted
+        stored.domain = resolved[1]
+        stored.host_only = resolved[2]
+        stored.path = path
+        stored.has_expires = persistent
+        stored.expires = expires
+        stored.persistent = persistent
+        stored.secure = cookie.secure
+        stored.http_only = cookie.http_only
+        stored.same_site = cookie.same_site
+        stored.last_access = now
+        if at >= 0:
+            stored.creation = self.cookies_list[at].creation
+            stored.seq = self.cookies_list[at].seq
+            self.cookies_list[at] = stored
+        else:
+            stored.creation = now
+            stored.seq = self.next_seq
+            self.next_seq += 1
+            self.cookies_list.append(stored)
+        return True
+
+    def set_cookies(self, request_url: str, headers: list[str], now: int) -> int:
+        """Process Set-Cookie header values received for request_url. Return how many changed the jar."""
+        request: Url = parse(request_url, "")
+        if not request.ok or (request.scheme != "http" and request.scheme != "https"):
+            return 0
+        changed: int = 0
+        for header in headers:
+            c: Cookie = parse_set_cookie(header)
+            if not ok_cookie(c):
+                continue
+            if self._add(request, c, now):
+                changed += 1
+        return changed
+
+    def remove_expired(self, now: int) -> int:
+        """Delete persistent cookies whose expiry has passed. Return how many were removed."""
+        removed: int = 0
+        i: int = 0
+        while i < len(self.cookies_list):
+            if self.cookies_list[i].persistent and self.cookies_list[i].expires <= now:
+                self.cookies_list.pop(i)
+                removed += 1
+            else:
+                i += 1
+        return removed
+
+    def cookies(self, request_url: str, now: int, site: int = 0, include_http_only: bool = True) -> list[Cookie]:
+        """Copies of the cookies to send with a request, ordered by longest path then earliest creation (RFC 6265 section 5.4).
+
+        site is SITE_SAME, SITE_CROSS_TOP_LEVEL (a cross-site top-level navigation with a safe method)
+        or SITE_CROSS (any other cross-site request).
+        """
+        out: list[Cookie] = []
+        request: Url = parse(request_url, "")
+        if not request.ok or (request.scheme != "http" and request.scheme != "https"):
+            return out
+        host: str = canonical_host(request)
+        https: bool = request.scheme == "https"
+        path: str = request.pathname()
+        if path == "":
+            path = "/"
+        self.remove_expired(now)
+        picked: list[int] = []
+        for i in range(len(self.cookies_list)):
+            if not self._sends(i, host, path, https, site, include_http_only):
+                continue
+            self.cookies_list[i].last_access = now
+            picked.append(i)
+        for a in range(1, len(picked)):
+            j: int = a
+            while j > 0 and self._before(picked[j], picked[j - 1]):
+                tmp: int = picked[j - 1]
+                picked[j - 1] = picked[j]
+                picked[j] = tmp
+                j -= 1
+        for idx in picked:
+            out.append(_clone(self.cookies_list[idx]))
+        return out
+
+    def _sends(self, i: int, host: str, path: str, https: bool, site: int, include_http_only: bool) -> bool:
+        if not (self.cookies_list[i].domain == host or (not self.cookies_list[i].host_only and has_dot_suffix(host, self.cookies_list[i].domain))):
+            return False
+        if not path_match(path, self.cookies_list[i].path):
+            return False
+        if self.cookies_list[i].secure and not https and not _is_localhost(host) and not (is_ip_host(host) and (host == "127.0.0.1" or host == "::1")):
+            return False
+        if self.cookies_list[i].http_only and not include_http_only:
+            return False
+        mode: str = self.cookies_list[i].same_site
+        if mode == "" and self.lax_by_default:
+            mode = SAME_SITE_LAX
+        if mode == SAME_SITE_STRICT and site != SITE_SAME:
+            return False
+        if mode == SAME_SITE_LAX and site == SITE_CROSS:
+            return False
+        return True
+
+    def _before(self, a: int, b: int) -> bool:
+        """RFC 6265 section 5.4 ordering: longer path first, then earlier creation, then insertion order."""
+        pa: int = len(self.cookies_list[a].path)
+        pb: int = len(self.cookies_list[b].path)
+        if pa != pb:
+            return pa > pb
+        if self.cookies_list[a].path != self.cookies_list[b].path:
+            return self.cookies_list[a].path > self.cookies_list[b].path
+        if self.cookies_list[a].creation != self.cookies_list[b].creation:
+            return self.cookies_list[a].creation < self.cookies_list[b].creation
+        return self.cookies_list[a].seq < self.cookies_list[b].seq
+    def cookie_header(self, request_url: str, now: int, site: int = 0) -> str:
+        """The Cookie request header value for request_url ("" when there is none)."""
+        found: list[Cookie] = self.cookies(request_url, now, site, True)
+        return cookie_header(found)
+
+
+def _clone(c: Cookie) -> Cookie:
+    out: Cookie = Cookie(c.name, c.value)
+    out.quoted = c.quoted
+    out.domain = c.domain
+    out.path = c.path
+    out.has_expires = c.has_expires
+    out.expires = c.expires
+    out.max_age = c.max_age
+    out.secure = c.secure
+    out.http_only = c.http_only
+    out.same_site = c.same_site
+    out.host_only = c.host_only
+    out.persistent = c.persistent
+    out.creation = c.creation
+    out.last_access = c.last_access
+    out.seq = c.seq
+    return out

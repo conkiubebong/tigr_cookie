@@ -1,0 +1,38 @@
+sid=abc123
+sid=abc123; Path=/
+sid=abc123; Path=/app; Domain=example.com
+sid=abc123; Domain=.example.com
+sid=abc123; Secure; HttpOnly
+sid=abc123; secure; httponly
+sid=abc123; SameSite=Lax
+sid=abc123; SameSite=Strict
+sid=abc123; SameSite=None; Secure
+sid=abc123; samesite=lax
+sid=abc123; Max-Age=3600
+sid=abc123; Max-Age=0
+sid=abc123; Max-Age=-1
+sid=abc123; Expires=Wed, 21 Oct 2099 07:28:00 GMT
+sid=abc123; Expires=Sun, 06 Nov 1994 08:49:37 GMT
+sid=abc123; Expires=Sunday, 06-Nov-94 08:49:37 GMT
+sid=abc123; Expires=Sun Nov  6 08:49:37 1994
+sid=abc123; Path=/; Domain=example.com; Max-Age=60; Secure; HttpOnly; SameSite=Lax
+sid=; Path=/
+sid="quoted"
+sid=a b
+name=value=more
+ name = value ; Path = /x
+a=1;
+a=1;;b
+a=1; Unknown=attr
+a=1; Path
+a=1; Domain=
+a=1; Max-Age=abc
+a=1; Max-Age=12abc
+a=1; Expires=garbage
+=novalue
+noequals
+a=1; SameSite=bogus
+a=1; Path=/a; Path=/b
+a=1; Max-Age=1; Max-Age=2
+__Host-id=1; Secure; Path=/
+tab=a	b

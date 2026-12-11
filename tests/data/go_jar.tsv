@@ -1,0 +1,44 @@
+R
+G	http://www.example.com/	a=1; b=2; f=6; g=7
+G	http://www.example.com/dir/page	c=3; e=5; a=1; b=2; f=6; g=7
+G	http://www.example.com/dir/page/deeper	d=4; c=3; e=5; a=1; b=2; f=6; g=7
+G	http://www.example.com/dir	c=3; e=5; a=1; b=2; f=6; g=7
+G	http://www.example.com/directory	a=1; b=2; f=6; g=7
+G	http://example.com/	f=6; g=7
+G	http://sub.example.com/	f=6; g=7
+G	http://x.y.example.com/	f=6; g=7
+G	http://other.com/	
+G	https://www.example.com:8080/	a=1; b=2; f=6; g=7
+R
+G	http://example.com/a/b/c	q=1; p=1; t=1; r=1; s=1
+G	http://example.com/a/b/c/	q=1; p=1; t=1; r=1; s=1
+G	http://example.com/a/b/c/d	q=1; p=1; t=1; r=1; s=1
+G	http://example.com/a/b	p=1; t=1; r=1; s=1
+G	http://example.com/a/	t=1; r=1; s=1
+G	http://example.com/	r=1; s=1
+R
+G	https://secure.example.com/	s=1; n=1
+G	http://secure.example.com/	n=1
+R
+G	http://example.com/	old=1; gone=1; future=1
+G	http://example.com/	
+R
+G	http://example.com/	dup=4
+G	http://example.com/x	dup=4
+G	http://www.example.com/x	dup=4
+R
+G	http://192.168.0.10/	ip=1; ip2=2
+G	http://192.168.0.10:8080/	ip=1; ip2=2
+G	http://[::1]/	
+R
+G	http://example.co.uk/	psl2=1; psl3=1
+G	http://a.example.co.uk/	psl2=1; psl3=1
+G	http://b.example.co.uk/	psl2=1; psl3=1
+G	http://co.uk/	psl4=1
+G	http://www.ck/	psl6=1
+R
+G	http://example.com/Path	qv=a b; qv2=quoted value; case=1
+G	http://example.com/path	qv=a b; qv2=quoted value; case=1
+G	http://Example.COM/	qv=a b; qv2=quoted value; case=1
+R
+G	http://xn--bcher-kva.example/	idn=1; idn2=1

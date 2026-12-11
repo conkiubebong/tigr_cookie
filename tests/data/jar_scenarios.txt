@@ -1,0 +1,93 @@
+# Scenarios for the jar differential test. Lines:
+#   R                     reset (new jar)
+#   S<TAB>url<TAB>header  Set-Cookie received for url
+#   G<TAB>url             ask which cookies would be sent
+R
+S	http://www.example.com/	a=1
+S	http://www.example.com/	b=2; Path=/
+S	http://www.example.com/dir/page	c=3
+S	http://www.example.com/dir/page	d=4; Path=/dir/page/deeper
+S	http://www.example.com/dir/page	e=5; Path=/dir
+S	http://www.example.com/	f=6; Domain=example.com
+S	http://www.example.com/	g=7; Domain=.example.com
+S	http://www.example.com/	h=8; Domain=other.com
+S	http://www.example.com/	i=9; Domain=com
+S	http://www.example.com/	j=10; Domain=www.example.com.
+S	http://www.example.com/	k=11; Domain=sub.www.example.com
+G	http://www.example.com/
+G	http://www.example.com/dir/page
+G	http://www.example.com/dir/page/deeper
+G	http://www.example.com/dir
+G	http://www.example.com/directory
+G	http://example.com/
+G	http://sub.example.com/
+G	http://x.y.example.com/
+G	http://other.com/
+G	https://www.example.com:8080/
+R
+S	http://example.com/a/b/c	p=1
+S	http://example.com/a/b/c/	q=1
+S	http://example.com	r=1
+S	http://example.com/a	s=1
+S	http://example.com/a/	t=1; Path=bad
+G	http://example.com/a/b/c
+G	http://example.com/a/b/c/
+G	http://example.com/a/b/c/d
+G	http://example.com/a/b
+G	http://example.com/a/
+G	http://example.com/
+R
+S	https://secure.example.com/	s=1; Secure
+S	https://secure.example.com/	n=1
+G	https://secure.example.com/
+G	http://secure.example.com/
+R
+S	http://example.com/	old=1; Max-Age=3600
+S	http://example.com/	gone=1
+S	http://example.com/	future=1; Expires=Fri, 01 Jan 2100 00:00:00 GMT
+S	http://example.com/	past=1; Expires=Fri, 01 Jan 1999 00:00:00 GMT
+S	http://example.com/	neg=1; Max-Age=-1
+G	http://example.com/
+S	http://example.com/	gone=2; Max-Age=0
+S	http://example.com/	old=2; Max-Age=-5
+S	http://example.com/	future=2; Expires=Fri, 01 Jan 1999 00:00:00 GMT
+G	http://example.com/
+R
+S	http://example.com/	dup=1
+S	http://example.com/	dup=2
+S	http://example.com/x	dup=3
+S	http://example.com/	dup=4; Domain=example.com
+G	http://example.com/
+G	http://example.com/x
+G	http://www.example.com/x
+R
+S	http://192.168.0.10/	ip=1
+S	http://192.168.0.10/	ip2=2; Domain=192.168.0.10
+S	http://192.168.0.10/	ip3=3; Domain=168.0.10
+G	http://192.168.0.10/
+G	http://192.168.0.10:8080/
+G	http://[::1]/
+R
+S	http://example.co.uk/	psl1=1; Domain=co.uk
+S	http://example.co.uk/	psl2=1; Domain=example.co.uk
+S	http://a.example.co.uk/	psl3=1; Domain=.example.co.uk
+S	http://co.uk/	psl4=1; Domain=co.uk
+S	http://city.kobe.jp/	psl5=1; Domain=kobe.jp
+S	http://www.ck/	psl6=1; Domain=www.ck
+S	http://foo.bar.ck/	psl7=1; Domain=bar.ck
+G	http://example.co.uk/
+G	http://a.example.co.uk/
+G	http://b.example.co.uk/
+G	http://co.uk/
+G	http://www.ck/
+R
+S	http://example.com/	qv=a b
+S	http://example.com/	qv2="quoted value"
+S	http://EXAMPLE.com./Path	case=1
+G	http://example.com/Path
+G	http://example.com/path
+G	http://Example.COM/
+R
+S	http://xn--bcher-kva.example/	idn=1
+S	http://b%C3%BCcher.example/	idn2=1
+G	http://xn--bcher-kva.example/

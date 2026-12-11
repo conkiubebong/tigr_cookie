@@ -1,0 +1,38 @@
+sid=abc123	OK	sid	abc123			false	false			
+sid=abc123; Path=/	OK	sid	abc123	/		false	false			
+sid=abc123; Path=/app; Domain=example.com	OK	sid	abc123	/app	example.com	false	false			
+sid=abc123; Domain=.example.com	OK	sid	abc123		example.com	false	false			
+sid=abc123; Secure; HttpOnly	OK	sid	abc123			true	true			
+sid=abc123; secure; httponly	OK	sid	abc123			true	true			
+sid=abc123; SameSite=Lax	OK	sid	abc123			false	false	Lax		
+sid=abc123; SameSite=Strict	OK	sid	abc123			false	false	Strict		
+sid=abc123; SameSite=None; Secure	OK	sid	abc123			true	false	None		
+sid=abc123; samesite=lax	OK	sid	abc123			false	false	Lax		
+sid=abc123; Max-Age=3600	OK	sid	abc123			false	false		3600	
+sid=abc123; Max-Age=0	OK	sid	abc123			false	false		0	
+sid=abc123; Max-Age=-1	OK	sid	abc123			false	false		0	
+sid=abc123; Expires=Wed, 21 Oct 2099 07:28:00 GMT	OK	sid	abc123			false	false			4096250880
+sid=abc123; Expires=Sun, 06 Nov 1994 08:49:37 GMT	OK	sid	abc123			false	false			784111777
+sid=abc123; Expires=Sunday, 06-Nov-94 08:49:37 GMT	OK	sid	abc123			false	false			784111777
+sid=abc123; Expires=Sun Nov  6 08:49:37 1994	OK	sid	abc123			false	false			784111777
+sid=abc123; Path=/; Domain=example.com; Max-Age=60; Secure; HttpOnly; SameSite=Lax	OK	sid	abc123	/	example.com	true	true	Lax	60	
+sid=; Path=/	OK	sid		/		false	false			
+sid="quoted"	OK	sid	"quoted"			false	false			
+sid=a b	OK	sid	a b			false	false			
+name=value=more	OK	name	value=more			false	false			
+ name = value ; Path = /x	OK	name	value	/x		false	false			
+a=1;	OK	a	1			false	false			
+a=1;;b	OK	a	1			false	false			
+a=1; Unknown=attr	OK	a	1			false	false			
+a=1; Path	OK	a	1			false	false			
+a=1; Domain=	OK	a	1			false	false			
+a=1; Max-Age=abc	OK	a	1			false	false			
+a=1; Max-Age=12abc	OK	a	1			false	false			
+a=1; Expires=garbage	OK	a	1			false	false			
+=novalue	FAIL
+noequals	FAIL
+a=1; SameSite=bogus	OK	a	1			false	false			
+a=1; Path=/a; Path=/b	OK	a	1	/b		false	false			
+a=1; Max-Age=1; Max-Age=2	OK	a	1			false	false		2	
+__Host-id=1; Secure; Path=/	OK	__Host-id	1	/		true	false			
+tab=a	b	OK	tab	a	b			false	false			

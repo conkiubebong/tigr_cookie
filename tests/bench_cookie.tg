@@ -1,0 +1,17 @@
+from cookie import CookieJar, PublicSuffixList, parse_set_cookie
+
+# Run: daomai run --path . --path <tigr-url> tests/bench_cookie.tg ; time it from the shell.
+
+
+def main() -> None:
+    jar: CookieJar = CookieJar(PublicSuffixList())
+    n: int = 0
+    for i in range(3000):
+        n += jar.set_cookies("https://www.example.com/app/", ["id" + str(i % 50) + "=v" + str(i) + "; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=3600"], 1797000000)
+    total: int = 0
+    for i in range(1000):
+        total += len(jar.cookie_header("https://www.example.com/app/x", 1797000100))
+    print("stored", n, "jar", len(jar), "header bytes", total)
+
+
+main()

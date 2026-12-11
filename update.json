@@ -1,0 +1,14 @@
+{
+    "name":  "tigr-cookie",
+    "description":  "RFC 6265 cookie parsing, serialization, public suffix matching and cookie jar.",
+    "latest":  "",
+    "versions":  {
+
+                 },
+    "imports":  [
+                    "cookie"
+                ],
+    "verified_targets":  [
+
+                         ]
+}

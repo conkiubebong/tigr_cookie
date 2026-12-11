@@ -1,0 +1,112 @@
+"""Public Suffix List matching (the algorithm of publicsuffix.org), with rules supplied by the caller.
+
+No list is bundled: pass the text of public_suffix_list.dat to from_text, or build a
+small list with add_rule. Without any rule the implicit "*" rule applies, so every
+top-level label is a public suffix.
+"""
+
+from url import domain_to_ascii
+
+
+class PublicSuffixList:
+    """A set of public suffix rules."""
+    normal: dict[str, int]
+    wildcard: dict[str, int]
+    exception: dict[str, int]
+    count: int
+
+    def __init__(self) -> None:
+        """Create a list with no rules."""
+        self.normal = {}
+        self.wildcard = {}
+        self.exception = {}
+        self.count = 0
+
+    def add_rule(self, rule: str) -> bool:
+        """Add one rule such as "com", "co.uk", "*.ck" or "!www.ck". Non-ASCII labels are converted to Punycode."""
+        text: str = rule.strip()
+        if text == "":
+            return False
+        kind: int = 0
+        if text.startswith("!"):
+            kind = 2
+            text = text[1:]
+        elif text.startswith("*."):
+            kind = 1
+            text = text[2:]
+        ascii_text: str = domain_to_ascii(text, False)
+        if ascii_text == "":
+            return False
+        if kind == 0:
+            self.normal[ascii_text] = 1
+        elif kind == 1:
+            self.wildcard[ascii_text] = 1
+        else:
+            self.exception[ascii_text] = 1
+        self.count += 1
+        return True
+
+    def public_suffix_labels(self, domain: str) -> int:
+        """Number of labels of the public suffix of a lower-case ASCII domain."""
+        labels: list[str] = domain.split(".")
+        n: int = len(labels)
+        best: int = 1
+        for i in range(n):
+            tail: list[str] = labels[i:]
+            suffix: str = ".".join(tail)
+            if suffix in self.exception:
+                return n - i - 1
+            size: int = n - i
+            if suffix in self.normal and size > best:
+                best = size
+            if i + 1 < n:
+                above: list[str] = labels[i + 1:]
+                parent: str = ".".join(above)
+                if parent in self.wildcard and size > best:
+                    best = size
+        if best > n:
+            best = n
+        return best
+
+    def public_suffix(self, domain: str) -> str:
+        """The public suffix of a lower-case ASCII domain."""
+        labels: list[str] = domain.split(".")
+        k: int = self.public_suffix_labels(domain)
+        tail: list[str] = labels[len(labels) - k:]
+        return ".".join(tail)
+
+    def registrable_domain(self, domain: str) -> str:
+        """The public suffix plus one label, or "" when the domain is itself a public suffix."""
+        labels: list[str] = domain.split(".")
+        k: int = self.public_suffix_labels(domain)
+        if len(labels) <= k:
+            return ""
+        tail: list[str] = labels[len(labels) - k - 1:]
+        return ".".join(tail)
+
+    def is_public_suffix(self, domain: str) -> bool:
+        """True when the whole domain is a public suffix."""
+        labels: list[str] = domain.split(".")
+        return self.public_suffix_labels(domain) >= len(labels)
+
+
+def from_text(text: str, include_private: bool = True) -> PublicSuffixList:
+    """Parse public_suffix_list.dat. Private-section rules are skipped if include_private is False."""
+    psl: PublicSuffixList = PublicSuffixList()
+    private: bool = False
+    lines: list[str] = text.split("\n")
+    for line in lines:
+        s: str = line.strip()
+        if s.startswith("//"):
+            if s.find("===BEGIN PRIVATE DOMAINS===") >= 0:
+                private = True
+            elif s.find("===END PRIVATE DOMAINS===") >= 0:
+                private = False
+            continue
+        if s == "" or (private and not include_private):
+            continue
+        end: int = s.find(" ")
+        if end > 0:
+            s = s[:end]
+        psl.add_rule(s)
+    return psl
