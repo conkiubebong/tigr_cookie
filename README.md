@@ -16,7 +16,8 @@ psl.add_rule("com")
 psl.add_rule("co.uk")
 jar = CookieJar(psl)
 now = 1797000000                       # seconds since the Unix epoch
-jar.set_cookies("https://shop.example.co.uk/cart", ["sid=abc; Path=/; Secure; HttpOnly; Max-Age=3600", "theme=dark; Domain=example.co.uk"], now)
+headers: list[str] = ["sid=abc; Path=/; Secure; HttpOnly; Max-Age=3600", "theme=dark; Domain=example.co.uk"]
+jar.set_cookies("https://shop.example.co.uk/cart", headers, now)
 print(jar.cookie_header("https://www.example.co.uk/", now + 10))   # theme=dark
 print(jar.cookie_header("https://shop.example.co.uk/cart/x", now + 10))  # sid=abc; theme=dark
 c = parse_set_cookie("a=1; Max-Age=60; SameSite=Lax")
