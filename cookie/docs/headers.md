@@ -71,11 +71,11 @@ main()
 - It returns `""` when the name is not a token (`is_valid_name`).
 - Bytes not allowed in a value (control and non-ASCII characters, `"`, `;`, `\`) are dropped. A value containing a space or comma is quoted.
 - Control characters, non-ASCII characters and `;` are dropped from `path`.
-- `domain` is written exactly as given and is **not** validated or sanitized. Do not put untrusted text in it.
+- It returns `""` when `domain` has anything other than ASCII letters, digits, `-`, `.`, `_` or `:` (write international domains in their `xn--` form). This stops header and attribute injection; it does not check that the domain is well formed or that you may set cookies for it.
 
 ## The Cookie request header
 
-`parse_cookie_header(text)` returns name/value cookies and skips pieces without `=`. `cookie_header(cookies)` joins a list back; `c.pair()` gives one `name=value`.
+`parse_cookie_header(text)` returns name/value cookies and skips pieces without `=`. `cookie_header(cookies)` joins a list back; `c.pair()` gives one `name=value`. When a name holds a control character other than tab, `;` or `=`, `pair()` returns `""` and `cookie_header` leaves that cookie out. Disallowed bytes are dropped from values as in `to_set_cookie()`.
 
 ```tigr
 from cookie import Cookie, cookie_header, parse_cookie_header

@@ -56,12 +56,17 @@ class Cookie:
         self.seq = 0
 
     def pair(self) -> str:
-        """The name=value form used in a Cookie request header."""
+        """The name=value form used in a Cookie request header.
+
+        "" when the name holds a control character other than tab, ";" or "=".
+        """
+        if _has_ctl(self.name) or self.name.find(";") >= 0 or self.name.find("=") >= 0:
+            return ""
         return self.name + "=" + _sanitize_value(self.value, self.quoted)
 
     def to_set_cookie(self) -> str:
-        """Serialize as a Set-Cookie header value (Go attribute order). "" for an invalid name."""
-        if not is_valid_name(self.name):
+        """Serialize as a Set-Cookie header value (Go attribute order). "" for an invalid name or domain."""
+        if not is_valid_name(self.name) or not _safe_domain(self.domain):
             return ""
         out: str = self.name + "=" + _sanitize_value(self.value, self.quoted)
         if self.path != "":
@@ -94,6 +99,15 @@ def is_valid_name(name: str) -> bool:
     for ch in name:
         c: int = ord(ch)
         if c <= 32 or c >= 127 or ch in "()<>@,;:\\\"/[]?={}":
+            return False
+    return True
+
+
+def _safe_domain(domain: str) -> bool:
+    """Only ASCII letters, digits, "-", ".", "_" and ":" (IPv6 hosts); "" means no Domain."""
+    for ch in domain:
+        c: int = ord(ch)
+        if not (c >= 97 and c <= 122) and not (c >= 65 and c <= 90) and not (c >= 48 and c <= 57) and ch not in "-._:":
             return False
     return True
 
@@ -268,8 +282,10 @@ def parse_cookie_header(header: str) -> list[Cookie]:
 
 
 def cookie_header(cookies: list[Cookie]) -> str:
-    """Join cookies as a Cookie request header value."""
+    """Join cookies as a Cookie request header value. A cookie whose pair() is "" is left out."""
     parts: list[str] = []
     for c in cookies:
-        parts.append(c.pair())
+        pair: str = c.pair()
+        if pair != "":
+            parts.append(pair)
     return "; ".join(parts)

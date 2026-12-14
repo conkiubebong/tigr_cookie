@@ -189,7 +189,50 @@ def run_go_scenarios() -> None:
     print("PASS Go net/http/cookiejar scenario agreement:", checked, "lookups")
 
 
+def test_serialize_injection() -> None:
+    bad_domains: list[str] = ["a.com\r\nSet-Cookie: x=1", "a.com\nx", "a.com\rx", "a.com; Secure", "a.com, b=1", "a com", "a.com\t", "a\0.com", "bücher.de"]
+    for domain in bad_domains:
+        c: Cookie = Cookie("a", "1")
+        c.domain = domain
+        assert c.to_set_cookie() == ""
+    good_domains: list[str] = ["example.com", ".Example.COM", "a_b.x-1.example.com.", "127.0.0.1", "::1"]
+    for domain in good_domains:
+        g: Cookie = Cookie("a", "1")
+        g.domain = domain
+        assert g.to_set_cookie() == "a=1; Domain=" + domain
+    # The other text attributes cannot add a header line or an attribute either.
+    d: Cookie = Cookie("a", "1\r\nX: y; Secure")
+    d.path = "/p\r\nX: y; Secure"
+    d.same_site = "Lax\r\nX: y"
+    out: str = d.to_set_cookie()
+    assert out.find("\r") < 0 and out.find("\n") < 0 and out.find("; Secure") < 0 and out.find("SameSite") < 0
+    # The Cookie request header: an unsafe name gives no pair.
+    bad_names: list[str] = ["a\r\nX: y", "a\n", "a\0", "a; admin", "a=b"]
+    for name in bad_names:
+        assert Cookie(name, "1").pair() == ""
+        assert cookie_header([Cookie("x", "1"), Cookie(name, "1"), Cookie("y", "2")]) == "x=1; y=2"
+    assert cookie_header(parse_cookie_header("a\r\nX: y=1; b=2")) == "b=2"
+    # Lenient names that parse_set_cookie keeps are still sent.
+    assert cookie_header([Cookie("a b", "1"), Cookie("", "v")]) == "a b=1; =v"
+    print("PASS serialization refuses header injection")
+
+
+def test_prefix_rules() -> None:
+    refused: list[str] = ["__secure-a=1", "__SECURE-a=1", "__SeCuRe-a=1", "__host-a=1; Secure", "__HOST-a=1; Secure; Path=/x", "__Host-a=1; Secure; Path=/; Domain=example.com", "__host-a=1; Path=/", "__Host-a=1; Secure", "=__Secure-a=1; Secure; Path=/", "=__host-a=1; Secure; Path=/", "=__HOST-a"]
+    for header in refused:
+        jar: CookieJar = CookieJar(small_psl())
+        headers: list[str] = [header]
+        if jar.set_cookies("https://example.com/", headers, NOW) != 0:
+            print("PREFIX accepted", header)
+            assert False
+    ok: CookieJar = CookieJar(small_psl())
+    assert ok.set_cookies("https://example.com/", ["__secure-a=1; Secure", "__HOST-b=1; Secure; Path=/", "=plain"], NOW) == 3
+    print("PASS 6265bis name prefixes in any case")
+
+
 test_dates()
+test_serialize_injection()
+test_prefix_rules()
 test_rust_parse()
 test_serialize()
 test_psl()

@@ -149,11 +149,18 @@ class CookieJar:
             return False
         if cookie.secure and not secure_origin and self.require_secure_origin:
             return False
-        if cookie.name.startswith("__Secure-") or cookie.name.startswith("__Host-"):
+        # 6265bis section 5.7 steps 20-22: user agents match the prefixes in any case.
+        name: str = cookie.name.lower()
+        if name.startswith("__secure-") or name.startswith("__host-"):
             if not cookie.secure or not secure_origin:
                 return False
-        if cookie.name.startswith("__Host-"):
-            if not resolved[2] or path != "/":
+        if name.startswith("__host-"):
+            # Path=/ must be explicit; the default path does not count.
+            if not resolved[2] or cookie.path != "/":
+                return False
+        if name == "":
+            value: str = cookie.value.lower()
+            if value.startswith("__secure-") or value.startswith("__host-"):
                 return False
         at: int = self._find(resolved[1], path, cookie.name)
         expired: bool = False

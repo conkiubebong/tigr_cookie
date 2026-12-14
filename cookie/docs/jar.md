@@ -59,7 +59,9 @@ The jar cannot know how a request was started, so the caller says:
 - `SameSite=None` without `Secure`.
 - `Secure` set from an insecure origin. `https` and `localhost` names (including `*.localhost`) are secure origins.
 - `__Secure-` names without `Secure` and a secure origin.
-- `__Host-` names without `Secure`, a secure origin, a host-only domain and `Path=/`. Both prefixes are matched case-sensitively.
+- `__Host-` names without `Secure`, a secure origin, a host-only domain and an explicit `Path=/` (a default path of `/` is not enough).
+- Nameless cookies whose value begins with `__Secure-` or `__Host-`.
+- Both prefixes are matched in any case (`__host-`, `__HOST-`), as 6265bis requires of user agents.
 - Over an insecure origin, replacing or deleting a `Secure` cookie with the same name, domain and path.
 
 `Secure` cookies are sent over `https`, to `localhost` names, and to `127.0.0.1` and `::1`. Setting a `Secure` cookie from `http://127.0.0.1` is refused by default.
