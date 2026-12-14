@@ -1,6 +1,6 @@
 from cookie import CookieJar, PublicSuffixList, parse_set_cookie
 
-# Run: daomai run --path . --path <tigr-url> tests/bench_cookie.tg ; time it from the shell.
+# Run: daomai run --path . --path <tigr-url> tests/benchmarks/bench_cookie.tg ; time it from the shell.
 
 
 def main() -> None:
