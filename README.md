@@ -1,11 +1,11 @@
-# tigr-cookie
+# tigr_cookie
 
-Cookies for Tigr: `Set-Cookie` and `Cookie` header parsing and serialization, the RFC 6265 date parser, a Public Suffix List matcher, and a cookie jar that follows RFC 6265 with the 6265bis additions (SameSite, Secure, `__Secure-` and `__Host-`). Pure Tigr; depends on `tigr-url`. Tested on Windows x64.
+Cookies for Tigr: `Set-Cookie` and `Cookie` header parsing and serialization, the RFC 6265 date parser, a Public Suffix List matcher, and a cookie jar that follows RFC 6265 with the 6265bis additions (SameSite, Secure, `__Secure-` and `__Host-`). Pure Tigr; depends on `tigr_url`. Tested on Windows x64.
 
 ## Install
 
 ```sh
-daomai install tigr-cookie
+daomai install tigr_cookie
 ```
 
 ## Quick start

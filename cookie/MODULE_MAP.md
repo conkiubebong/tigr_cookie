@@ -2,7 +2,7 @@
 
 ## Capabilities
 
-Distribution `tigr-cookie` installs with `daomai install tigr-cookie` and exposes `import cookie`.
+Distribution `tigr_cookie` installs with `daomai install tigr_cookie` and exposes `import cookie`.
 
 Source paths are relative to this folder. `__init__.tg` re-exports the public API.
 
@@ -17,4 +17,4 @@ Verified targets: windows-x64 (interpreter and native).
 
 ## Dependencies
 
-- `tigr-url` v0.2.0 (import `url`): `_jar.tg` (`parse`, `parse_ipv4`, `domain_to_ascii`), `_psl.tg` (`domain_to_ascii`).
+- `tigr_url` v0.2.0 (import `url`): `_jar.tg` (`parse`, `parse_ipv4`, `domain_to_ascii`), `_psl.tg` (`domain_to_ascii`).

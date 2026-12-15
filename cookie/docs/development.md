@@ -5,7 +5,7 @@ The `tests/` folder is in the repository, not in the installed package. Run thes
 ## Tests
 
 ```sh
-powershell -NoProfile -ExecutionPolicy Bypass -File tests/run_tests.ps1 -Daomai path\to\daomai.exe -UrlPath path\to\tigr-url
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/run_tests.ps1 -Daomai path\to\daomai.exe -UrlPath path\to\tigr_url
 ```
 
 The test run (`--strict`) compares:
