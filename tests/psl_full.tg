@@ -6,7 +6,7 @@ from url import domain_to_ascii
 # Optional full conformance run (not part of the release test):
 #   download https://publicsuffix.org/list/public_suffix_list.dat and the publicsuffix/list
 #   tests/test_psl.txt into work/, then
-#   daomai run --strict --path . --path <tigr-url> tests/psl_full.tg
+#   daomai run --strict --path . --path <tigr_url> tests/psl_full.tg
 
 
 def unquote(s: str) -> str:

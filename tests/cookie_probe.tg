@@ -1,8 +1,8 @@
 import fs
 from cookie import Cookie, CookieJar, PublicSuffixList, SITE_CROSS, SITE_CROSS_TOP_LEVEL, SITE_SAME, cookie_header, default_path, format_http_date, ok_cookie, parse_cookie_date, parse_cookie_header, parse_set_cookie, path_match
 
-# Run from the repository root with the tigr-url module on the path:
-#   daomai run --strict --path . --path <tigr-url checkout or modules dir> tests/cookie_probe.tg
+# Run from the repository root with the tigr_url module on the path:
+#   daomai run --strict --path . --path <tigr_url checkout or modules dir> tests/cookie_probe.tg
 #   - Rust cookie 0.18.4 Set-Cookie parsing golden (tests/data/rust_cookie.tsv)
 #   - Go net/http/cookiejar scenario golden (tests/data/go_jar.tsv)
 #   - RFC 6265 and 6265bis rules, public suffix algorithm, dates

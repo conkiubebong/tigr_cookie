@@ -1,6 +1,10 @@
 {
   "name": "tigr_cookie",
   "description": "RFC 6265 cookie parsing, serialization, public suffix matching and cookie jar.",
+  "summary": "RFC 6265 cookies: Set-Cookie and Cookie parsing and serialization, date parser, Public Suffix List matcher and a cookie jar.",
+  "domain": "http-web",
+  "use_when": "Parse, store or send HTTP cookies with domain and public-suffix rules; it does not make requests itself.",
+  "keywords": ["cookie", "set-cookie", "rfc 6265", "cookie jar", "public suffix", "http headers"],
   "latest": "v0.2.0",
   "versions": {
     "v0.1.0": {
