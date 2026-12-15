@@ -1,7 +1,7 @@
 {
   "name": "tigr_cookie",
   "description": "RFC 6265 cookie parsing, serialization, public suffix matching and cookie jar.",
-  "latest": "v0.1.0",
+  "latest": "v0.2.0",
   "versions": {
     "v0.1.0": {
       "url": "https://github.com/conkiubebong/tigr-cookie/releases/download/v0.1.0/tigr-cookie-v0.1.0.zip",
@@ -9,6 +9,14 @@
       "date": "2026-12-12",
       "dependencies": {
         "tigr-url": "v0.2.0"
+      }
+    },
+    "v0.2.0": {
+      "url": "https://github.com/conkiubebong/tigr_cookie/releases/download/v0.2.0/tigr_cookie-v0.2.0.zip",
+      "sha256": "ee031d7c02bfc0273350a74a70eb5cedd5284d22ded2f4d5ba325066e7037e8c",
+      "date": "2026-12-15",
+      "dependencies": {
+        "tigr_url": "v0.3.0"
       }
     }
   },
