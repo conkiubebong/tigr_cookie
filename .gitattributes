@@ -1,0 +1,2 @@
+# Test data is split on LF: never convert line endings on checkout.
+* -text
